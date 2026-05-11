@@ -72,8 +72,15 @@ Threejs = {
     var bone = root.getObjectByName(boneName);
 
     // VRM humanoid のボーン名でも探す（VRMHumanBoneName を想定）
-    if (!bone && modelOrVrm.humanoid && typeof modelOrVrm.humanoid.getBoneNode === "function") {
-      bone = modelOrVrm.humanoid.getBoneNode(boneName);
+    // ポーズ操作は normalized リグを優先する（constraint/springbone と整合しやすい）
+    if (!bone && modelOrVrm.humanoid) {
+      if (typeof modelOrVrm.humanoid.getNormalizedBoneNode === "function") {
+        bone = modelOrVrm.humanoid.getNormalizedBoneNode(boneName);
+      }
+
+      if (!bone && typeof modelOrVrm.humanoid.getBoneNode === "function") {
+        bone = modelOrVrm.humanoid.getBoneNode(boneName);
+      }
     }
 
     if (!bone) {
@@ -129,6 +136,18 @@ Threejs = {
         // レンダーループで vrm.update を呼ぶためにキャッシュ
         if (!v._vrms) v._vrms = [];
         v._vrms.push(vrm);
+
+        // デバッグ用: SpringBone の有無をサーバに通知
+        var springJoints = null;
+        if (vrm.springBoneManager && vrm.springBoneManager.joints && typeof vrm.springBoneManager.joints.size === "number") {
+          springJoints = vrm.springBoneManager.joints.size;
+        }
+        t.pushEvent("vrm_info", {
+          name: name,
+          has_spring_bone: !!vrm.springBoneManager,
+          spring_joint_count: springJoints
+        });
+
         t.pushEvent('load_model', { status: 'completion', name: name });
 
       },
@@ -423,8 +442,19 @@ Threejs = {
     v["renderer"].setSize(1000, 800);
     el.appendChild(v["renderer"].domElement);
 
+    const clock = new THREE.Clock();
+
     function render() {
       requestAnimationFrame(render);
+      const delta = clock.getDelta();
+
+      // VRM のスプリングボーン等を更新（髪・衣装などの揺れに必要）
+      if (v._vrms && Array.isArray(v._vrms)) {
+        for (const vrm of v._vrms) {
+          if (vrm && typeof vrm.update === "function") vrm.update(delta);
+        }
+      }
+
       v["renderer"].render(scene, v["camera"]);
     }
 

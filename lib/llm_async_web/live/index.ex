@@ -80,6 +80,12 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
+  def handle_event("vrm_info", params, socket) do
+    Logger.info("vrm_info: #{inspect(params)}")
+    {:noreply, socket}
+  end
+
   def handle_event("threejs_warning", params, socket) do
     Logger.warning("threejs warning: #{inspect(params)}")
     {:noreply, socket}
@@ -142,11 +148,17 @@ defmodule LlmAsyncWeb.Index do
 
     motion_scale = if(socket.assigns.talking, do: 0.6, else: 1.0)
 
+    # 髪（SpringBone）が自然に揺れるよう、常時ほんの少しだけ頭を複合回転させる
+    # （振幅は控えめにして、首だけが目立たないようにする）
+    head_x = :math.sin(t * 0.7) * 0.04 * motion_scale + :math.sin(t * 3.7 + 1.1) * 0.012
+    head_y = :math.sin(t * 2.9 + 0.3) * 0.010
+    head_z = :math.sin(t * 2.2 + 2.1) * 0.010
+
     socket =
       socket
       |> position("test", 0, base_y + (bob_y - base_y) * motion_scale, 4.63)
       |> rotation("test", 0.0, yaw, roll * motion_scale)
-      |> rotation_bone("test", "J_Bip_Head", :math.sin(t * 0.7) * 0.04 * motion_scale, 0.0, 0.0)
+      |> rotation_bone("test", "J_Bip_Head", head_x, head_y, head_z)
       |> rotation_bone(
         "test",
         "J_Bip_Spine",
@@ -155,7 +167,7 @@ defmodule LlmAsyncWeb.Index do
         0.0
       )
 
-    {:noreply, socket}
+    {:noreply, assign(socket, data: t)}
   end
 
   @impl true
