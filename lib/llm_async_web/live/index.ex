@@ -2,6 +2,7 @@ defmodule LlmAsyncWeb.Index do
   use LlmAsyncWeb, :live_view
   import ThreeWeb.Cg.CgHelper
 
+  @impl true
   def mount(_params, _session, socket) do
     pid = self()
 
@@ -14,6 +15,8 @@ defmodule LlmAsyncWeb.Index do
       |> assign(talking_no: 0)
       |> assign(talking: false)
       |> assign(task_pid: nil)
+      |> assign(idle_task_pid: nil)
+      |> assign(blink_task_pid: nil)
       |> assign(data: 0)
       |> assign(pid: pid)
       |> load_model("test", "images/test.vrm")
@@ -21,6 +24,7 @@ defmodule LlmAsyncWeb.Index do
     {:ok, socket}
   end
 
+  @impl true
   def handle_event("start", _, socket) do
     pid_liveview = self()
     input_text = socket.assigns.input_text
@@ -36,9 +40,18 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
   def handle_event("stop", _, socket) do
     if socket.assigns.task_pid do
       Process.exit(socket.assigns.task_pid, :kill)
+    end
+
+    if socket.assigns.idle_task_pid do
+      Process.exit(socket.assigns.idle_task_pid, :kill)
+    end
+
+    if socket.assigns.blink_task_pid do
+      Process.exit(socket.assigns.blink_task_pid, :kill)
     end
 
     socket =
@@ -47,6 +60,8 @@ defmodule LlmAsyncWeb.Index do
       |> assign(old_sentence_count: 1)
       |> assign(talking_no: 0)
       |> assign(task_pid: nil)
+      |> assign(idle_task_pid: nil)
+      |> assign(blink_task_pid: nil)
       |> assign(talking: false)
       |> stop_voice_playback()
       |> set_blend_shape("test", "aa", 0)
@@ -54,10 +69,12 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
   def handle_event("update_text", %{"text" => new_text}, socket) do
     {:noreply, assign(socket, input_text: new_text)}
   end
 
+  @impl true
   def handle_event("voice_playback_finished", _, %{assigns: assigns} = socket) do
     talking_no = assigns.talking_no + 1
     sentences = assigns.sentences
@@ -69,6 +86,7 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
   def handle_event("voice_volume", %{"volume" => v}, socket) do
     volume = voice_volume(socket.assigns.talking, v)
 
@@ -76,6 +94,7 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
   def handle_event("load_model", %{"name" => "test", "status" => "completion"}, socket) do
     socket =
       socket
@@ -85,27 +104,56 @@ defmodule LlmAsyncWeb.Index do
       |> rotation_bone("test", "J_Bip_L_UpperArm", -1.0, -1.2, -0.5)
       |> set_blend_shape("test", "aa", 0)
 
-    Task.start_link(fn -> blink(socket.assigns.pid) end)
-    Task.start_link(fn -> move(socket.assigns.pid, 1) end)
+    {:ok, blink_task_pid} = Task.start_link(fn -> blink(socket.assigns.pid) end)
+    {:ok, idle_task_pid} = Task.start_link(fn -> idle(socket.assigns.pid, 0.0) end)
+
+    {:noreply, assign(socket, blink_task_pid: blink_task_pid, idle_task_pid: idle_task_pid)}
+  end
+
+  @impl true
+  def handle_info({:idle, t}, socket) do
+    # 見た目（デザイン）を変えずに「生きている」感じのアイドルモーションを付与する。
+    # 体全体: ゆるい左右スウェイ + 微小な上下バウンス
+    # 頭/首: 追従の遅い小さな揺れ
+    # 背骨: 呼吸っぽい動き（回転で表現）
+
+    base_yaw = 3.1
+    yaw = base_yaw + :math.sin(t * 0.55) * 0.03
+    roll = :math.sin(t * 0.35 + 1.2) * 0.015
+
+    base_y = -1.45
+    bob_y = base_y + :math.sin(t * 0.9) * 0.02
+
+    motion_scale = if(socket.assigns.talking, do: 0.6, else: 1.0)
+
+    socket =
+      socket
+      |> position("test", 0, base_y + (bob_y - base_y) * motion_scale, 4.63)
+      |> rotation("test", 0.0, yaw, roll * motion_scale)
+      |> rotation_bone("test", "J_Bip_Head", :math.sin(t * 0.7) * 0.04 * motion_scale, 0.0, 0.0)
+      |> rotation_bone(
+        "test",
+        "J_Bip_Spine",
+        :math.sin(t * 0.8 + 0.8) * 0.03 * motion_scale,
+        0.0,
+        0.0
+      )
 
     {:noreply, socket}
   end
 
-  def handle_info({:move, v}, socket) do
-    sin = :math.sin(v) * 0.02
-    socket = rotation(socket, "test", 0.01, 3.2, sin)
-    {:noreply, socket}
-  end
-
+  @impl true
   def handle_info({:blink, v}, socket) do
     socket = set_blend_shape(socket, "test", "blink", v)
     {:noreply, socket}
   end
 
+  @impl true
   def handle_info({:task_pid, pid}, socket) do
     {:noreply, assign(socket, task_pid: pid)}
   end
 
+  @impl true
   def handle_info(%{"done" => false, "response" => response}, %{assigns: assigns} = socket) do
     old_sentence_count = assigns.old_sentence_count
     text = assigns.text <> response
@@ -121,6 +169,7 @@ defmodule LlmAsyncWeb.Index do
     {:noreply, socket}
   end
 
+  @impl true
   def handle_info(%{"done" => true}, socket) do
     {:noreply, assign(socket, btn: true)}
   end
@@ -183,10 +232,10 @@ defmodule LlmAsyncWeb.Index do
   defp voice_volume(true, volume), do: volume * 10
   defp voice_volume(false, _), do: 0
 
-  def move(pid, i) do
-    send(pid, {:move, i})
-    Process.sleep(5)
-    move(pid, i + 0.005)
+  def idle(pid, t) do
+    send(pid, {:idle, t})
+    Process.sleep(33)
+    idle(pid, t + 0.033)
   end
 
   def blink(pid) do
@@ -198,6 +247,24 @@ defmodule LlmAsyncWeb.Index do
     blink(pid)
   end
 
+  @impl true
+  def terminate(_reason, socket) do
+    if socket.assigns.task_pid do
+      Process.exit(socket.assigns.task_pid, :kill)
+    end
+
+    if socket.assigns.idle_task_pid do
+      Process.exit(socket.assigns.idle_task_pid, :kill)
+    end
+
+    if socket.assigns.blink_task_pid do
+      Process.exit(socket.assigns.blink_task_pid, :kill)
+    end
+
+    :ok
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
