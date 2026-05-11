@@ -71,34 +71,9 @@ Threejs = {
 
     var bone = root.getObjectByName(boneName);
 
-    // VRM humanoid のボーン名でも探す（モデルごとに実ボーン名が異なるため）
+    // VRM humanoid のボーン名でも探す（VRMHumanBoneName を想定）
     if (!bone && modelOrVrm.humanoid && typeof modelOrVrm.humanoid.getBoneNode === "function") {
-      var humanoidBoneName = null;
-
-      // よくある MMD/VRoid 系のボーン名を VRMHumanBoneName に寄せる
-      // ref: https://pixiv.github.io/three-vrm/
-      switch (boneName) {
-        case "J_Bip_Head":
-          humanoidBoneName = "head";
-          break;
-        case "J_Bip_Spine":
-          humanoidBoneName = "spine";
-          break;
-        case "J_Bip_L_UpperArm":
-          humanoidBoneName = "leftUpperArm";
-          break;
-        case "J_Bip_R_UpperArm":
-          humanoidBoneName = "rightUpperArm";
-          break;
-        default:
-          humanoidBoneName = null;
-      }
-
-      if (humanoidBoneName) {
-        bone = modelOrVrm.humanoid.getBoneNode(humanoidBoneName);
-      } else {
-        bone = modelOrVrm.humanoid.getBoneNode(boneName);
-      }
+      bone = modelOrVrm.humanoid.getBoneNode(boneName);
     }
 
     if (!bone) {

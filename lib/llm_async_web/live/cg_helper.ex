@@ -1,6 +1,17 @@
 defmodule ThreeWeb.Cg.CgHelper do
   use Phoenix.LiveView
 
+  defp normalize_bone_name(bone_name) when is_binary(bone_name) do
+    # three-vrm の VRMHumanBoneName に寄せる（JS側にマッピングを書かない）
+    case bone_name do
+      "J_Bip_Head" -> "head"
+      "J_Bip_Spine" -> "spine"
+      "J_Bip_L_UpperArm" -> "leftUpperArm"
+      "J_Bip_R_UpperArm" -> "rightUpperArm"
+      _ -> bone_name
+    end
+  end
+
   def add_cube(socket, name, x, y, z, color) do
     push_event(socket, "addCube", %{name: name, x: x, y: y, z: z, color: color})
   end
@@ -30,7 +41,13 @@ defmodule ThreeWeb.Cg.CgHelper do
   end
 
   def rotation_bone(socket, name, bone_name, x, y, z) do
-    push_event(socket, "rotationBone", %{name: name, bone_name: bone_name, x: x, y: y, z: z})
+    push_event(socket, "rotationBone", %{
+      name: name,
+      bone_name: normalize_bone_name(bone_name),
+      x: x,
+      y: y,
+      z: z
+    })
   end
 
   def load_texture(socket, name, path) do
