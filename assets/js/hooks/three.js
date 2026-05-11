@@ -70,8 +70,50 @@ Threejs = {
     var root = (modelOrVrm.scene && modelOrVrm.scene instanceof THREE.Object3D) ? modelOrVrm.scene : modelOrVrm;
 
     var bone = root.getObjectByName(boneName);
+
+    // VRM humanoid のボーン名でも探す（モデルごとに実ボーン名が異なるため）
+    if (!bone && modelOrVrm.humanoid && typeof modelOrVrm.humanoid.getBoneNode === "function") {
+      var humanoidBoneName = null;
+
+      // よくある MMD/VRoid 系のボーン名を VRMHumanBoneName に寄せる
+      // ref: https://pixiv.github.io/three-vrm/
+      switch (boneName) {
+        case "J_Bip_Head":
+          humanoidBoneName = "head";
+          break;
+        case "J_Bip_Spine":
+          humanoidBoneName = "spine";
+          break;
+        case "J_Bip_L_UpperArm":
+          humanoidBoneName = "leftUpperArm";
+          break;
+        case "J_Bip_R_UpperArm":
+          humanoidBoneName = "rightUpperArm";
+          break;
+        default:
+          humanoidBoneName = null;
+      }
+
+      if (humanoidBoneName) {
+        bone = modelOrVrm.humanoid.getBoneNode(humanoidBoneName);
+      } else {
+        bone = modelOrVrm.humanoid.getBoneNode(boneName);
+      }
+    }
+
     if (!bone) {
-      console.warn("bone '" + boneName + "' not found on model '" + name + "'");
+      // Elixir 側に通知（同一モデル+ボーンは1回だけ送る）
+      if (!this.v._warnedBones) this.v._warnedBones = {};
+      var key = name + "::" + boneName;
+
+      if (!this.v._warnedBones[key]) {
+        this.v._warnedBones[key] = true;
+        this.pushEvent("threejs_warning", {
+          type: "missing_bone",
+          name: name,
+          bone_name: boneName
+        });
+      }
       return;
     }
     if (x != null) bone.rotation.x = x;

@@ -1,6 +1,7 @@
 defmodule LlmAsyncWeb.Index do
   use LlmAsyncWeb, :live_view
   import ThreeWeb.Cg.CgHelper
+  require Logger
 
   @impl true
   def mount(_params, _session, socket) do
@@ -66,6 +67,21 @@ defmodule LlmAsyncWeb.Index do
       |> stop_voice_playback()
       |> set_blend_shape("test", "aa", 0)
 
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event(
+        "threejs_warning",
+        %{"type" => "missing_bone", "name" => name, "bone_name" => bone_name},
+        socket
+      ) do
+    Logger.warning("threejs missing bone on model=#{inspect(name)} bone=#{inspect(bone_name)}")
+    {:noreply, socket}
+  end
+
+  def handle_event("threejs_warning", params, socket) do
+    Logger.warning("threejs warning: #{inspect(params)}")
     {:noreply, socket}
   end
 
